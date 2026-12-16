@@ -6,7 +6,7 @@
 /*   By: rovnania <marvin@42.fr>                    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/10/26 15:17:21 by rovnania          #+#    #+#             */
-/*   Updated: 2026/11/19 20:12:22 by rovnania         ###   ########.fr       */
+/*   Updated: 2026/12/06 18:40:21 by rovnania         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -14,18 +14,20 @@
 
 int	str_to_int(char *nptr)
 {
-	int		i;
-	int		number;
+	int	i;
+	int	number;
 
 	i = 0;
 	number = 0;
+	if (!nptr || !*nptr)
+		return (-1);
 	while (nptr[i])
 	{
 		if (nptr[i] < '0' || nptr[i] > '9')
 			return (-1);
-		number = number * 10 + (nptr[i] - '0');
-        if (number > INT_MAX)
-            return (-1);
+	if (number > (INT_MAX - (nptr[i] - '0')) / 10)
+		return (-1);
+	number = number * 10 + (nptr[i] - '0');
 		i++;
 	}
 	return (number);
