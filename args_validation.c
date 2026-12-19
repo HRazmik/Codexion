@@ -25,9 +25,9 @@ int	str_to_int(char *nptr)
 	{
 		if (nptr[i] < '0' || nptr[i] > '9')
 			return (-1);
-	if (number > (INT_MAX - (nptr[i] - '0')) / 10)
-		return (-1);
-	number = number * 10 + (nptr[i] - '0');
+		if (number > (INT_MAX - (nptr[i] - '0')) / 10)
+			return (-1);
+		number = number * 10 + (nptr[i] - '0');
 		i++;
 	}
 	return (number);

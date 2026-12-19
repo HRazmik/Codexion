@@ -12,37 +12,55 @@
 
 #include "codexion.h"
 
+static int	init_queue(t_sim *sim, t_args *args)
+{
+	t_coder	**storage;
+
+	storage = malloc(sizeof(t_coder *) * args->n_of_coders);
+	if (!storage)
+		return (1);
+	init_heap(&sim->queue, args->scheduler, storage, args->n_of_coders);
+	pthread_mutex_init(&sim->schedule_mutex, NULL);
+	memset(sim->dongles, 0, sizeof(t_dongle) * args->n_of_coders);
+	return (0);
+}
+
 t_sim	*init_sim(t_args *args)
 {
 	t_sim	*sim;
 
 	sim = malloc(sizeof(t_sim));
+	if (!sim)
+		return (NULL);
 	sim->args = args;
+	sim->dongles = malloc(sizeof(t_dongle) * args->n_of_coders);
+	sim->coders = malloc(sizeof(t_coder) * args->n_of_coders);
+	if (!sim->dongles || !sim->coders || init_queue(sim, args))
+		return (free(sim->dongles), free(sim->coders), free(sim), NULL);
 	pthread_mutex_init(&sim->stop_mutex, NULL);
 	pthread_mutex_init(&sim->log_mutex, NULL);
-	gettimeofday(&sim->time_of_start, NULL);
-	sim->dongles = (t_dongle *)malloc(sizeof(t_dongle) * args->n_of_coders);
-	sim->coders = (t_coder *)malloc(sizeof(t_coder) * args->n_of_coders);
 	sim->finished_coders = 0;
 	sim->stop = 0;
-	if (init_dongles(sim->dongles, args->n_of_coders))
-		return (write(1, "ERROR\n", 6), NULL);
-	if (init_coders(sim->coders, args, sim->dongles, sim))
-		return (write(1, "ERROR\n", 6), NULL);
-	sim->stop = 0;
+	sim->time_of_start = start_timeval();
+	init_coders(sim->coders, args, sim->dongles, sim);
 	return (sim);
 }
-void destroy_sim(t_sim * sim)
+
+void	destroy_sim(t_sim *sim)
 {
 	int	i;
 
 	i = 0;
 	pthread_mutex_destroy(&sim->stop_mutex);
 	pthread_mutex_destroy(&sim->log_mutex);
-	while(i < sim->args->n_of_coders)
-		pthread_mutex_destroy(&sim->coders[i].mutex);
-	destroy_dongles(sim->args->n_of_coders, sim->dongles);
-	free(sim->coders);
+	while (i < sim->args->n_of_coders)
+	{
+		pthread_cond_destroy(&sim->coders[i].ready);
+		pthread_mutex_destroy(&sim->coders[i++].mutex);
+	}
+	pthread_mutex_destroy(&sim->schedule_mutex);
+	free(sim->queue.arr);
 	free(sim->dongles);
+	free(sim->coders);
 	free(sim);
 }

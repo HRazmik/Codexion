@@ -21,6 +21,11 @@ struct timeval	time_timeval(struct timeval start_time)
 		return (write(2, "Error__1", 8), start_time);
 	present_time.tv_sec = tv.tv_sec - start_time.tv_sec;
 	present_time.tv_usec = tv.tv_usec - start_time.tv_usec;
+	if (present_time.tv_usec < 0)
+	{
+		present_time.tv_sec--;
+		present_time.tv_usec += 1000000;
+	}
 	return (present_time);
 }
 
@@ -54,7 +59,7 @@ long	now_ms(struct timeval tv)
 
 struct timeval	start_timeval(void)
 {
-	struct timeval tv;
+	struct timeval	tv;
 
 	gettimeofday(&tv, NULL);
 	return (tv);

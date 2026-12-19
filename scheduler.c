@@ -12,37 +12,54 @@
 
 #include "codexion.h"
 
-static void	wait_until(t_sim *sim, t_dongle *d, long until_ms)
+static void	wait_until(t_sim *sim, t_coder *c, long until_ms)
 {
 	struct timespec	ts;
-	
+
 	ts.tv_sec = sim->time_of_start.tv_sec + until_ms / 1000;
 	ts.tv_nsec = sim->time_of_start.tv_usec * 1000L
 		+ (until_ms % 1000) * 1000000L;
 	ts.tv_sec += ts.tv_nsec / 1000000000L;
 	ts.tv_nsec %= 1000000000L;
-	pthread_cond_timedwait(&d->cond, &d->mutex, &ts);
+	pthread_cond_timedwait(&c->ready, &sim->schedule_mutex, &ts);
 }
 
-int	dongle_acquire(t_dongle *d, t_sim *sim)
+static void	wait_for_pair(t_sim *sim, t_coder *c)
 {
-	unsigned long	my;
+	long	until;
 
-	pthread_mutex_lock(&d->mutex);
-	my = d->next_ticket++;
-	while (!is_stopped(sim) && (d->held || my != d->now_serving))
-		pthread_cond_wait(&d->cond, &d->mutex);
-	while (!is_stopped(sim) && now_ms(sim->time_of_start) < d->available_at)
-		{
-			wait_until(sim, d, d->available_at);
-		}
-	if (is_stopped(sim))
+	while (!is_stopped(sim) && !c->granted)
 	{
-		pthread_mutex_unlock(&d->mutex);
+		until = c->left->available_at;
+		if (c->right->available_at > until)
+			until = c->right->available_at;
+		if (until > now_ms(sim->time_of_start))
+			wait_until(sim, c, until);
+		else
+		{
+			dispatch(sim);
+			if (!c->granted)
+				pthread_cond_wait(&c->ready, &sim->schedule_mutex);
+		}
+	}
+}
+
+int	coder_take_dongles(t_coder *c, t_sim *sim)
+{
+	pthread_mutex_lock(&sim->schedule_mutex);
+	c->granted = 0;
+	c->fifo_key = sim->queue.next_ticket++;
+	if (heap_push(&sim->queue, c))
+	{
+		pthread_mutex_unlock(&sim->schedule_mutex);
+		stop_sim(sim, 0);
 		return (0);
 	}
-	d->held = 1;
-	d->now_serving++;
-	pthread_mutex_unlock(&d->mutex);
+	wait_for_pair(sim, c);
+	pthread_mutex_unlock(&sim->schedule_mutex);
+	if (is_stopped(sim))
+		return (0);
+	log_message(sim, c->id, "has taken a dongle");
+	log_message(sim, c->id, "has taken a dongle");
 	return (1);
 }

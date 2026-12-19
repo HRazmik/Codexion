@@ -38,13 +38,10 @@ void	stop_sim(t_sim *sim, int burned_out_id)
 	}
 	pthread_mutex_unlock(&sim->stop_mutex);
 	pthread_mutex_unlock(&sim->log_mutex);
+	pthread_mutex_lock(&sim->schedule_mutex);
 	while (i < sim->args->n_of_coders)
-	{
-		pthread_mutex_lock(&sim->dongles[i].mutex);
-		pthread_cond_broadcast(&sim->dongles[i].cond);
-		pthread_mutex_unlock(&sim->dongles[i].mutex);
-		i++;
-	}
+		pthread_cond_signal(&sim->coders[i++].ready);
+	pthread_mutex_unlock(&sim->schedule_mutex);
 }
 
 static int	all_coders_finished(t_sim *sim)
@@ -57,24 +54,15 @@ static int	all_coders_finished(t_sim *sim)
 	return (done);
 }
 
-static int	coder_is_done(t_coder *c)
+static int	coder_burned_out(t_coder *c)
 {
-	int	done;
+	int	expired;
 
 	pthread_mutex_lock(&c->mutex);
-	done = (c->completed >= c->sim->args->n_of_compiles_required);
+	expired = (c->completed < c->args->n_of_compiles_required
+			&& now_ms(c->sim->time_of_start) >= c->edf_key);
 	pthread_mutex_unlock(&c->mutex);
-	return (done);
-}
-
-static long	coder_last_compile(t_coder *c)
-{
-	struct timeval	t;
-
-	pthread_mutex_lock(&c->mutex);
-	t = c->time_last_comp;
-	pthread_mutex_unlock(&c->mutex);
-	return (now_ms(t));
+	return (expired);
 }
 
 void	*supervisor_function(void *arg)
@@ -88,8 +76,7 @@ void	*supervisor_function(void *arg)
 		i = 0;
 		while (i < sim->args->n_of_coders)
 		{
-			if (!coder_is_done(&sim->coders[i])
-				&& coder_last_compile(&sim->coders[i]) > sim->args->t_to_burnout)
+			if (coder_burned_out(&sim->coders[i]))
 				return (stop_sim(sim, sim->coders[i].id), NULL);
 			i++;
 		}

@@ -6,7 +6,7 @@ CFLAGS := -Wall -Wextra -Werror -pthread
 SRCS := $(wildcard *.c)
 OBJ := $(SRCS:.c=.o)
 
-ARGS := 4 300 75 50 50 4 30 fifo
+ARGS := 2 300 75 50 50 4 30 fifo
 
 all: $(NAME)
 

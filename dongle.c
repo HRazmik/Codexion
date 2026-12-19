@@ -12,63 +12,82 @@
 
 #include "codexion.h"
 
-int	init_dongles(t_dongle *dongles, int num_dongles)
+static int	can_grant(t_coder *c, long now)
 {
-	int	i;
+	t_dongle	*l;
+	t_dongle	*r;
 
-	if (!dongles)
-		return (1);
-	i = 0;
-	while (i < num_dongles)
-	{
-		pthread_mutex_init(&dongles[i].mutex, NULL);
-		pthread_cond_init(&dongles[i].cond, NULL);
-		dongles[i].held = 0;
-		dongles[i].available_at = 0;
-		dongles[i].next_ticket = 0;
-		dongles[i].now_serving = 0;
-		i++;
-	}
-	return (0);
+	l = c->left;
+	r = c->right;
+	return (l != r && !l->held && !r->held && !l->claimed && !r->claimed
+		&& now >= l->available_at && now >= r->available_at);
 }
 
-int	destroy_dongles(int num_dongles, t_dongle *dongles)
+static void	grant_pair(t_coder *c)
 {
-	int	i;
-
-	i = 0;
-	if (!dongles)
-		return (write(1, "ERROR\n", 6), 0);
-	while (i < num_dongles)
-	{
-		pthread_mutex_destroy(&dongles[i].mutex);
-		pthread_cond_destroy(&dongles[i].cond);
-		i++;
-	}
-	free(dongles);
-	dongles = 0;
-	return (1);
+	c->left->held = 1;
+	c->right->held = 1;
+	c->granted = 1;
+	pthread_cond_signal(&c->ready);
 }
 
-int	coder_take_dongles(t_coder *c, t_sim *sim)
+static void	restore_waiters(t_heap *q, int start, int end)
 {
-	if (!dongle_acquire(c->left, sim))
-		return (0);
-	log_message(sim, c->id, "has taken a dongle");
-	if (!dongle_acquire(c->right, sim))
+	t_coder	*c;
+
+	while (start < end)
 	{
-		dongle_release(c->left, sim);
-		return (0);
+		c = q->arr[start++];
+		c->left->claimed = 0;
+		c->right->claimed = 0;
+		heap_push(q, c);
 	}
-	log_message(sim, c->id, "has taken a dongle");
-	return (1);
 }
 
-void	dongle_release(t_dongle *d, t_sim *sim)
+/* Only the scheduler mutex protects the heap and all dongle state. */
+/* Temporarily store blocked requests in the unused tail of the heap. */
+void	dispatch(t_sim *sim)
 {
-	pthread_mutex_lock(&d->mutex);
-	d->held = 0;
-	d->available_at = now_ms(sim->time_of_start) + sim->args->dongle_cooldown;
-	pthread_cond_broadcast(&d->cond);
-	pthread_mutex_unlock(&d->mutex);
+	t_heap	*q;
+	t_coder	*c;
+	int		end;
+	int		start;
+	long	now;
+
+	q = &sim->queue;
+	now = now_ms(sim->time_of_start);
+	end = q->size;
+	start = end;
+	while (q->size)
+	{
+		c = heap_pop(q);
+		if (can_grant(c, now))
+			grant_pair(c);
+		else
+		{
+			c->left->claimed = 1;
+			c->right->claimed = 1;
+			q->arr[--start] = c;
+		}
+	}
+	restore_waiters(q, start, end);
+}
+
+void	release_dongles(t_coder *c, t_sim *sim)
+{
+	long	until;
+	int		i;
+	int		n;
+
+	pthread_mutex_lock(&sim->schedule_mutex);
+	until = now_ms(sim->time_of_start) + sim->args->dongle_cooldown;
+	c->left->held = 0;
+	c->right->held = 0;
+	c->left->available_at = until;
+	c->right->available_at = until;
+	n = sim->args->n_of_coders;
+	i = c->id - 1;
+	pthread_cond_signal(&sim->coders[(i + 1) % n].ready);
+	pthread_cond_signal(&sim->coders[(i + (long)n - 1) % n].ready);
+	pthread_mutex_unlock(&sim->schedule_mutex);
 }
